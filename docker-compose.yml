@@ -1,0 +1,63 @@
+# Local infrastructure for ReachInbox Scheduler.
+# Start everything with:  docker compose up -d
+# Data lives in named volumes, so it survives "docker compose down" (but NOT "down -v").
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: reachinbox-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: reachinbox
+      POSTGRES_PASSWORD: reachinbox_local_pw   # local dev only; real secrets go in .env, never in git
+      POSTGRES_DB: reachinbox
+    ports:
+      - "5433:5432"   # host 5433 -> container 5432 (avoids clashing with a locally installed Postgres)
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reachinbox -d reachinbox"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    container_name: reachinbox-redis
+    restart: unless-stopped
+    # --appendonly yes            : write every change to an append-only file (AOF) so jobs survive restarts
+    # --appendfsync everysec      : flush AOF to disk once per second (at most ~1s of writes lost on a hard crash)
+    # --maxmemory-policy noeviction: Redis must NEVER silently delete keys; BullMQ requires this
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  elasticsearch:
+    image: elasticsearch:9.5.7
+    container_name: reachinbox-elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false   # local dev only: no TLS/password. Never expose this port publicly.
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m # cap memory so it runs on a laptop
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres_data:
+  redis_data:
+  es_data:

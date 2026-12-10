@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Environment files (contain secrets) - NEVER commit these
+.env
+.env.*
+!.env.example
+
+# Prisma generated client
+backend/src/generated/
+
+# Logs and OS junk
+*.log
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/*
+!.vscode/extensions.json
+.idea/
