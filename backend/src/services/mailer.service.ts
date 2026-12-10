@@ -17,6 +17,11 @@ function getTransporter(sender: Sender): Transporter {
       port: sender.smtpPort,
       secure: sender.smtpPort === 465,
       auth: { user: sender.smtpUser, pass: decrypt(sender.smtpPassEncrypted) },
+      // Fail fast (well inside BullMQ's 30s job lock) so a slow server becomes a normal retry,
+      // not a "stalled" job.
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
     });
     transporters.set(sender.id, transporter);
   }

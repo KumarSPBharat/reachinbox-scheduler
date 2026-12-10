@@ -55,6 +55,7 @@ export async function processEmailJob(job: Job<EmailJobData>, token?: string): P
       await job.updateData({ ...job.data, reservedWindow: reservation.window });
       await prisma.email.update({ where: { id: emailId }, data: { scheduledAt: runAt } });
       await syncEmail(emailId);
+      // Slack problems must never break scheduling.
       await notifyRateLimitHit({
         userId: email.userId,
         senderId: email.senderId,
@@ -62,7 +63,7 @@ export async function processEmailJob(job: Job<EmailJobData>, token?: string): P
         limit,
         window: currentWindow(now),
         nextRunAt: runAt,
-      });
+      }).catch((err) => console.warn("[worker] Slack alert failed:", (err as Error).message));
       console.log(`[worker] ${emailId} rate-limited; rescheduled to ${runAt.toISOString()}`);
 
       await job.moveToDelayed(reservation.runAt, token);

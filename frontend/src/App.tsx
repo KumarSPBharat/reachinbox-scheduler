@@ -1,18 +1,61 @@
-function App() {
-  return (
-    <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-      <div className="max-w-md w-full rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <h1 className="text-2xl font-semibold text-slate-900">ReachInbox Scheduler</h1>
-        <p className="mt-2 text-slate-600">
-          Phase 1 check: if this card has a white background, rounded corners and a
-          green badge below, React + TypeScript + Tailwind are working.
-        </p>
-        <span className="mt-4 inline-block rounded-full bg-green-100 px-3 py-1 text-sm font-medium text-green-700">
-          Tailwind OK
-        </span>
-      </div>
-    </main>
-  )
+import { useEffect } from 'react'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router'
+import { AuthProvider, useAuth } from './hooks/useAuth'
+import { ToastProvider, useToast } from './hooks/useToast'
+import { AppLayout } from './components/layout/AppLayout'
+import { LoadingState } from './components/ui/States'
+import { LoginPage } from './pages/LoginPage'
+import { EmailListPage } from './pages/EmailListPage'
+import { EmailDetailPage } from './pages/EmailDetailPage'
+import { ComposePage } from './pages/ComposePage'
+
+/** Only lets logged-in users through; others go to /login. */
+function ProtectedRoute() {
+  const { user, loading } = useAuth()
+  if (loading) return <LoadingState label="Checking your session…" />
+  return user ? <Outlet /> : <Navigate to="/login" replace />
 }
 
-export default App
+/** Shows a toast after the Slack OAuth redirect (?slack=connected) and cleans the URL. */
+function SlackResultToast() {
+  const [params, setParams] = useSearchParams()
+  const toast = useToast()
+  const result = params.get('slack')
+  useEffect(() => {
+    if (!result) return
+    if (result === 'connected') toast.success('Slack connected. Rate-limit alerts will be posted there.')
+    else toast.error(`Slack connection failed (${result})`)
+    params.delete('slack')
+    setParams(params, { replace: true })
+  }, [result, params, setParams, toast])
+  return null
+}
+
+function HomeRedirect() {
+  const location = useLocation()
+  return <Navigate to={{ pathname: '/scheduled', search: location.search }} replace />
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <SlackResultToast />
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppLayout />}>
+                <Route path="/scheduled" element={<EmailListPage key="scheduled" tab="scheduled" />} />
+                <Route path="/sent" element={<EmailListPage key="sent" tab="sent" />} />
+              </Route>
+              <Route path="/compose" element={<ComposePage />} />
+              <Route path="/emails/:id" element={<EmailDetailPage />} />
+              <Route path="*" element={<HomeRedirect />} />
+            </Route>
+          </Routes>
+        </AuthProvider>
+      </ToastProvider>
+    </BrowserRouter>
+  )
+}

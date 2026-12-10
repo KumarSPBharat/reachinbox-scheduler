@@ -7,5 +7,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
+    // Forward /api calls to the backend, so the browser sees ONE origin (no CORS setup needed)
+    // and the httpOnly session cookie is sent automatically.
+    proxy: {
+      '/api': 'http://localhost:4000',
+    },
   },
 })

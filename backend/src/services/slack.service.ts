@@ -37,6 +37,7 @@ export async function completeSlackOAuth(userId: string, code: string) {
       code,
       redirect_uri: slackRedirectUri,
     }),
+    signal: AbortSignal.timeout(10_000),
   });
   const data = (await res.json()) as SlackOAuthResponse;
   if (!data.ok || !data.incoming_webhook || !data.team) {
@@ -78,6 +79,7 @@ export async function postToSlack(userId: string, text: string): Promise<boolean
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(5_000), // never let Slack slow down email sending
     });
     if (res.ok) return true;
 
