@@ -1,0 +1,111 @@
+// Database schema for ReachInbox Scheduler.
+// PostgreSQL is the SOURCE OF TRUTH. Redis/BullMQ only holds "wake me up at time X" jobs.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// A person who logged in with Google.
+model User {
+  id        String   @id @default(uuid())
+  googleId  String   @unique
+  email     String   @unique
+  name      String
+  avatarUrl String?
+  createdAt DateTime @default(now())
+
+  campaigns Campaign[]
+  emails    Email[]
+  slack     SlackIntegration?
+}
+
+// An SMTP account emails are sent FROM (an Ethereal test inbox).
+// Shared by all users. The password is stored encrypted (AES-256-GCM).
+model Sender {
+  id                String   @id @default(uuid())
+  name              String
+  email             String   @unique
+  smtpHost          String
+  smtpPort          Int
+  smtpUser          String
+  smtpPassEncrypted String
+  createdAt         DateTime @default(now())
+
+  campaigns Campaign[]
+  emails    Email[]
+}
+
+// One "Compose -> Schedule" action. Holds the settings chosen in the UI.
+model Campaign {
+  id          String   @id @default(uuid())
+  userId      String
+  senderId    String
+  subject     String
+  body        String
+  startAt     DateTime
+  delayMs     Int // gap between consecutive emails of this campaign
+  hourlyLimit Int // max emails per hour chosen in the UI (capped by the env limit)
+  totalEmails Int
+  createdAt   DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sender Sender  @relation(fields: [senderId], references: [id])
+  emails Email[]
+
+  @@index([userId])
+}
+
+enum EmailStatus {
+  SCHEDULED // waiting for its time (a delayed BullMQ job exists)
+  SENDING   // a worker has claimed it and is talking to SMTP right now
+  SENT      // SMTP accepted it
+  FAILED    // gave up (SMTP errors after all retries, or delivery state unknown)
+}
+
+// One email to one recipient. Its id is ALSO the BullMQ job id (deterministic => no duplicate jobs).
+model Email {
+  id          String      @id @default(uuid())
+  campaignId  String
+  userId      String
+  senderId    String
+  toEmail     String
+  subject     String
+  body        String
+  sequence    Int // position inside the campaign (0, 1, 2...) - used to preserve order
+  status      EmailStatus @default(SCHEDULED)
+  scheduledAt DateTime // when it should be sent (changes if rate limited)
+  sentAt      DateTime?
+  attempts    Int         @default(0)
+  lastError   String?
+  messageId   String? // SMTP Message-ID
+  previewUrl  String? // Ethereal "view this email" link
+  claimedAt   DateTime? // when a worker moved it to SENDING
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sender   Sender   @relation(fields: [senderId], references: [id])
+
+  @@index([userId, status, scheduledAt])
+  @@index([status])
+}
+
+// A user's Slack connection (from Slack OAuth). The webhook URL is a secret -> stored encrypted.
+model SlackIntegration {
+  id                  String   @id @default(uuid())
+  userId              String   @unique
+  teamId              String
+  teamName            String
+  channelName         String
+  channelId           String
+  webhookUrlEncrypted String
+  createdAt           DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
