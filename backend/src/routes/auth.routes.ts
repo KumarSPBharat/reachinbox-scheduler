@@ -67,10 +67,29 @@ authRouter.get("/google/callback", async (req, res) => {
     const payload = ticket.getPayload();
     if (!payload?.sub || !payload.email || !payload.email_verified) return fail("email_not_verified");
 
+    // The ID token usually carries name + picture. If it does not, ask Google's
+    // userinfo endpoint with the access token we just received.
+    let { name, picture } = payload;
+    if ((!picture || !name) && tokens.access_token) {
+      try {
+        const res = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+          headers: { Authorization: `Bearer ${tokens.access_token}` },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (res.ok) {
+          const info = (await res.json()) as { name?: string; picture?: string };
+          name ??= info.name;
+          picture ??= info.picture;
+        }
+      } catch (err) {
+        console.warn("[auth] could not load Google profile:", (err as Error).message);
+      }
+    }
+
     const profile = {
       email: payload.email,
-      name: payload.name ?? payload.email,
-      avatarUrl: payload.picture ?? null,
+      name: name ?? payload.email,
+      avatarUrl: picture ?? null,
     };
     const user = await prisma.user.upsert({
       where: { googleId: payload.sub },
